@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from inspect import signature
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException
@@ -922,6 +923,136 @@ class WealthsimpleAPI(WealthsimpleAPIBase):
             variables,
             "security",
             "object",
+        )
+
+    def get_option_expiration_dates(
+        self,
+        security_id: str,
+        min_date: str | None = None,
+        max_date: str | None = None,
+    ) -> Any:
+        """Fetch available option expiration dates for a security.
+
+        Args:
+            security_id: The underlying security ID (e.g. ``sec-s-...``).
+            min_date: Optional earliest date in ``YYYY-MM-DD`` format. Defaults to today in Eastern time.
+            max_date: Optional latest date in ``YYYY-MM-DD`` format. Defaults to 3 calendar years from today in Eastern time (February 28 for leap day).
+
+        Returns:
+            list[dict]: Expiration objects with ``date`` and ``settlementTime`` keys.
+        """
+        today = datetime.now(tz=ZoneInfo("America/New_York"))
+        if min_date is None:
+            min_date = today.strftime("%Y-%m-%d")
+        if max_date is None:
+            day = 28 if today.month == 2 and today.day == 29 else today.day
+            max_date = today.replace(year=today.year + 3, day=day).strftime("%Y-%m-%d")
+
+        return self.do_graphql_query(
+            "FetchOptionExpirationDates",
+            {
+                "securityId": security_id,
+                "minDate": min_date,
+                "maxDate": max_date,
+            },
+            "security.optionExpirationDates.expirations",
+            "array",
+        )
+
+    def get_two_sided_option_chain(
+        self,
+        security_id: str,
+        expiry_date: str,
+        settlement_time: str = "PM",
+        real_time_quote: bool = True,
+        include_greeks: bool = True,
+        include_quotes: bool = True,
+        first: int | None = None,
+        load_all: bool = True,
+    ) -> Any:
+        """Fetch the two-sided (calls and puts) option chain for one expiry.
+
+        Args:
+            security_id: The underlying security ID (e.g. ``sec-s-...``).
+            expiry_date: Expiration date in ``YYYY-MM-DD`` format.
+            settlement_time: ``PM`` (default) or ``AM``.
+            real_time_quote: Request real-time option quotes. Defaults to True.
+            include_greeks: Include option Greeks and implied volatility. Defaults to True.
+            include_quotes: Include ``quoteV2`` payloads. Defaults to True.
+            first: Optional page size limit.
+            load_all: Follow pagination cursors to fetch all strikes. Defaults to True.
+
+        Returns:
+            list[dict]: ``TwoSidedOptionChainRow`` objects with ``strikePrice``,
+                ``call``, and ``put``.
+        """
+        variables: dict[str, Any] = {
+            "id": security_id,
+            "expiryDate": expiry_date,
+            "realTimeQuote": real_time_quote,
+            "includeGreeks": include_greeks,
+            "includeQuotes": include_quotes,
+        }
+        if settlement_time is not None:
+            variables["settlementTime"] = settlement_time
+        if first is not None:
+            variables["first"] = first
+
+        return self.do_graphql_query(
+            "FetchTwoSidedOptionChain",
+            variables,
+            "security.twoSidedOptionChain.edges",
+            "array",
+            load_all_pages=load_all,
+        )
+
+    def get_option_chain(
+        self,
+        security_id: str,
+        expiry_date: str,
+        option_type: str,
+        settlement_time: str = "PM",
+        real_time_quote: bool = True,
+        include_greeks: bool = True,
+        include_quotes: bool = True,
+        first: int | None = None,
+        load_all: bool = True,
+    ) -> Any:
+        """Fetch the single-sided (calls or puts) option chain for one expiry.
+
+        Args:
+            security_id: The underlying security ID (e.g. ``sec-s-...``).
+            expiry_date: Expiration date in ``YYYY-MM-DD`` format.
+            option_type: ``CALL`` or ``PUT``.
+            settlement_time: ``PM`` (default) or ``AM``.
+            real_time_quote: Request real-time option quotes. Defaults to True.
+            include_greeks: Include option Greeks and implied volatility. Defaults to True.
+            include_quotes: Include ``quoteV2`` payloads. Defaults to True.
+            first: Optional page size limit.
+            load_all: Follow pagination cursors to fetch all strikes. Defaults to True.
+
+        Returns:
+            list[dict]: Option ``Security`` nodes for the requested side and expiry.
+        """
+        variables: dict[str, Any] = {
+            "id": security_id,
+            "expiryDate": expiry_date,
+            "optionType": option_type,
+            "realTimeQuote": real_time_quote,
+            "includeGreeks": include_greeks,
+            "includeQuotes": include_quotes,
+        }
+        if settlement_time is not None:
+            variables["settlementTime"] = settlement_time
+        if first is not None:
+            variables["first"] = first
+
+        return self.do_graphql_query(
+            "FetchOptionChain",
+            variables,
+            "security.optionChain.edges",
+            "array",
+            load_all_pages=load_all,
         )
 
     def get_security_historical_quotes(self, security_id, time_range="1m"):

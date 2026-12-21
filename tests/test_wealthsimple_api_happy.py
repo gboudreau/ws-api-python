@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -521,3 +522,88 @@ def test_get_creditcard_account(api):
     with patch.object(api, "do_graphql_query", return_value=fake):
         result = api.get_creditcard_account("cc_id")
         assert result == fake
+
+
+def test_get_option_expiration_dates(api):
+    """Smoke test get_option_expiration_dates."""
+    fake = [{"date": "2026-12-28", "settlementTime": "PM"}]
+    with patch.object(api, "do_graphql_query", return_value=fake) as mock_query:
+        result = api.get_option_expiration_dates(
+            "sec-s-1", min_date="2026-12-21", max_date="2029-12-21"
+        )
+        assert result == fake
+        mock_query.assert_called_once_with(
+            "FetchOptionExpirationDates",
+            {
+                "securityId": "sec-s-1",
+                "minDate": "2026-12-21",
+                "maxDate": "2029-12-21",
+            },
+            "security.optionExpirationDates.expirations",
+            "array",
+        )
+
+
+@pytest.mark.parametrize(
+    ("instant", "expected_min", "expected_max"),
+    [
+        (datetime(2026, 12, 22, 1, tzinfo=timezone.utc), "2026-12-21", "2029-12-21"),
+        (datetime(2026, 12, 21, 17, tzinfo=timezone.utc), "2026-12-21", "2029-12-21"),
+        (datetime(2024, 2, 29, 17, tzinfo=timezone.utc), "2024-02-29", "2027-02-28"),
+    ],
+)
+def test_option_expiration_default_dates(api, instant, expected_min, expected_max):
+    with patch("ws_api.wealthsimple_api.datetime") as mock_datetime:
+        mock_datetime.now.side_effect = lambda tz: instant.astimezone(tz)
+        with patch.object(api, "do_graphql_query") as mock_query:
+            api.get_option_expiration_dates("sec-s-1")
+
+    variables = mock_query.call_args.args[1]
+    assert variables["minDate"] == expected_min
+    assert variables["maxDate"] == expected_max
+
+
+def test_get_two_sided_option_chain(api):
+    """Smoke test get_two_sided_option_chain."""
+    fake = [{"strikePrice": "140", "call": {"id": "sec-o-1"}, "put": {"id": "sec-o-2"}}]
+    with patch.object(api, "do_graphql_query", return_value=fake) as mock_query:
+        result = api.get_two_sided_option_chain("sec-s-1", "2026-12-28")
+        assert result == fake
+        mock_query.assert_called_once_with(
+            "FetchTwoSidedOptionChain",
+            {
+                "id": "sec-s-1",
+                "expiryDate": "2026-12-28",
+                "settlementTime": "PM",
+                "realTimeQuote": True,
+                "includeGreeks": True,
+                "includeQuotes": True,
+            },
+            "security.twoSidedOptionChain.edges",
+            "array",
+            load_all_pages=True,
+        )
+
+
+def test_get_option_chain(api):
+    """Smoke test get_option_chain."""
+    fake = [{"id": "sec-o-1", "optionDetails": {"strikePrice": "140", "optionType": "CALL"}}]
+    with patch.object(api, "do_graphql_query", return_value=fake) as mock_query:
+        result = api.get_option_chain("sec-s-1", "2026-12-28", "CALL", first=50, load_all=False)
+        assert result == fake
+        mock_query.assert_called_once_with(
+            "FetchOptionChain",
+            {
+                "id": "sec-s-1",
+                "expiryDate": "2026-12-28",
+                "optionType": "CALL",
+                "settlementTime": "PM",
+                "realTimeQuote": True,
+                "includeGreeks": True,
+                "includeQuotes": True,
+                "first": 50,
+            },
+            "security.optionChain.edges",
+            "array",
+            load_all_pages=False,
+        )
