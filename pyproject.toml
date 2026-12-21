@@ -26,6 +26,7 @@ classifiers = [
 requires-python = ">=3.10"
 dependencies = [
   "curl_cffi",
+  "tzdata; sys_platform == 'win32'",
 ]
 keywords = ["wealthsimple"]
 

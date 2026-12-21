@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -541,6 +542,25 @@ def test_get_option_expiration_dates(api):
             "security.optionExpirationDates.expirations",
             "array",
         )
+
+
+@pytest.mark.parametrize(
+    ("instant", "expected_min", "expected_max"),
+    [
+        (datetime(2026, 12, 22, 1, tzinfo=timezone.utc), "2026-12-21", "2029-12-21"),
+        (datetime(2026, 12, 21, 17, tzinfo=timezone.utc), "2026-12-21", "2029-12-21"),
+        (datetime(2024, 2, 29, 17, tzinfo=timezone.utc), "2024-02-29", "2027-02-28"),
+    ],
+)
+def test_option_expiration_default_dates(api, instant, expected_min, expected_max):
+    with patch("ws_api.wealthsimple_api.datetime") as mock_datetime:
+        mock_datetime.now.side_effect = lambda tz: instant.astimezone(tz)
+        with patch.object(api, "do_graphql_query") as mock_query:
+            api.get_option_expiration_dates("sec-s-1")
+
+    variables = mock_query.call_args.args[1]
+    assert variables["minDate"] == expected_min
+    assert variables["maxDate"] == expected_max
 
 
 def test_get_two_sided_option_chain(api):

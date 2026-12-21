@@ -5,9 +5,10 @@ import time
 import uuid
 import warnings
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from inspect import signature
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException
@@ -934,17 +935,18 @@ class WealthsimpleAPI(WealthsimpleAPIBase):
 
         Args:
             security_id: The underlying security ID (e.g. ``sec-s-...``).
-            min_date: Optional earliest date in ``YYYY-MM-DD`` format. Defaults to today.
-            max_date: Optional latest date in ``YYYY-MM-DD`` format. Defaults to 3 years from today.
+            min_date: Optional earliest date in ``YYYY-MM-DD`` format. Defaults to today in Eastern time.
+            max_date: Optional latest date in ``YYYY-MM-DD`` format. Defaults to 3 calendar years from today in Eastern time (February 28 for leap day).
 
         Returns:
             list[dict]: Expiration objects with ``date`` and ``settlementTime`` keys.
         """
-        today = datetime.now(tz=timezone.utc)
+        today = datetime.now(tz=ZoneInfo("America/New_York"))
         if min_date is None:
             min_date = today.strftime("%Y-%m-%d")
         if max_date is None:
-            max_date = (today + timedelta(days=365 * 3)).strftime("%Y-%m-%d")
+            day = 28 if today.month == 2 and today.day == 29 else today.day
+            max_date = today.replace(year=today.year + 3, day=day).strftime("%Y-%m-%d")
 
         return self.do_graphql_query(
             "FetchOptionExpirationDates",
