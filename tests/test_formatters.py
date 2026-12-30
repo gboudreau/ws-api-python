@@ -1,6 +1,6 @@
 """Unit tests for formatter helper functions in ws_api/formatters.py."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -11,6 +11,7 @@ from ws_api.formatters import (
     _format_institutional_transfer,
     _format_internal_transfer,
     _format_trade,
+    format_activity_description,
 )
 
 
@@ -407,3 +408,48 @@ class TestFormatCorporateActionSubdivision:
         api = self._mock_api()
         act = {"type": "CORPORATE_ACTION", "subType": "MERGER"}
         assert _format_corporate_action_subdivision(act, api) is False
+
+
+# --- format_activity_description symbol lookup ---
+
+
+class TestFormatActivityDescriptionSymbolLookup:
+    def _dividend(self, security_id="sec-1"):
+        return {"type": "DIVIDEND", "subType": "CASH", "securityId": security_id}
+
+    def test_uses_provided_symbol_lookup(self):
+        api = MagicMock()
+        lookup = MagicMock(return_value="TSX:XEQT")
+        acts = [self._dividend(), self._dividend(), self._dividend("sec-2")]
+        for act in acts:
+            format_activity_description(act, api, symbol_lookup=lookup)
+        assert [a["description"] for a in acts] == [
+            "Dividend: TSX:XEQT",
+            "Dividend: TSX:XEQT",
+            "Dividend: TSX:XEQT",
+        ]
+        assert lookup.call_args_list == [call("sec-1"), call("sec-1"), call("sec-2")]
+        api.security_id_to_symbol.assert_not_called()
+
+    def test_without_lookup_uses_api_context(self):
+        api = MagicMock()
+        api.security_id_to_symbol.return_value = "TSX:XEQT"
+        acts = [self._dividend(), self._dividend()]
+        for act in acts:
+            format_activity_description(act, api)
+        assert api.security_id_to_symbol.call_count == 2
+
+    def test_trade_uses_provided_lookup(self):
+        api = MagicMock()
+        lookup = MagicMock(return_value="CACHED")
+        act = {
+            "type": "DIY_BUY",
+            "subType": "MARKET_ORDER",
+            "securityId": "sec-1",
+            "assetQuantity": "10",
+            "amount": "1500",
+        }
+        assert _format_trade(act, api, symbol_lookup=lookup) is True
+        assert act["description"] == "Market order: buy 10.0 x CACHED @ 150.0"
+        lookup.assert_called_once_with("sec-1")
+        api.security_id_to_symbol.assert_not_called()

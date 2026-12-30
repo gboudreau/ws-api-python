@@ -6,6 +6,7 @@ import uuid
 import warnings
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from functools import cache
 from inspect import signature
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -710,11 +711,12 @@ class WealthsimpleAPI(WealthsimpleAPIBase):
 
         # Extracting balances and returning them in a dictionary
         balances = {}
+        symbol_lookup = cache(self.security_id_to_symbol)
         for account in accounts[0]["custodianAccounts"]:
             for balance in account["financials"]["balance"]:
                 security = balance["securityId"]
                 if security not in {"sec-c-cad", "sec-c-usd"}:
-                    security = self.security_id_to_symbol(security)
+                    security = symbol_lookup(security)
                 balances[security] = balance["quantity"]
 
         return balances
@@ -837,8 +839,9 @@ class WealthsimpleAPI(WealthsimpleAPIBase):
                 f"Unexpected response format: {self.get_activities.__name__}",
                 activities,
             )
+        symbol_lookup = cache(self.security_id_to_symbol)
         for act in activities:
-            format_activity_description(act, self)
+            format_activity_description(act, self, symbol_lookup=symbol_lookup)
 
         return activities
 

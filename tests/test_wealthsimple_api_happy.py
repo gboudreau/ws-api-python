@@ -607,3 +607,40 @@ def test_get_option_chain(api):
             "array",
             load_all_pages=False,
         )
+
+
+def test_get_account_balances_reuses_symbol_lookups(api):
+    fake_accounts = [
+        {
+            "custodianAccounts": [
+                {"financials": {"balance": [{"securityId": "sec-1", "quantity": 1.0}]}},
+                {"financials": {"balance": [{"securityId": "sec-1", "quantity": 2.0}]}},
+            ]
+        }
+    ]
+    with (
+        patch.object(api, "do_graphql_query", return_value=fake_accounts),
+        patch.object(api, "security_id_to_symbol", return_value="TSX:XEQT") as mock_symbol,
+    ):
+        balances = api.get_account_balances("acc_id")
+    assert balances == {"TSX:XEQT": 2.0}
+    mock_symbol.assert_called_once_with("sec-1")
+
+
+def test_get_activities_reuses_symbol_lookups(api):
+    raw = [
+        {
+            "type": "DIVIDEND",
+            "subType": "CASH",
+            "status": "settled",
+            "securityId": "sec-1",
+        }
+        for _ in range(3)
+    ]
+    with (
+        patch.object(api, "do_graphql_query", return_value=[dict(a) for a in raw]),
+        patch.object(api, "security_id_to_symbol", return_value="TSX:XEQT") as mock_symbol,
+    ):
+        activities = api.get_activities("acc_id")
+    assert [a["description"] for a in activities] == ["Dividend: TSX:XEQT"] * 3
+    mock_symbol.assert_called_once_with("sec-1")

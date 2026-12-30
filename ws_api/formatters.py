@@ -1,5 +1,7 @@
 """Formatting functions for human-readable descriptions."""
 
+from collections.abc import Callable
+
 # Mapping of account types to human-readable descriptions
 _ACCOUNT_TYPE_DESCRIPTIONS = {
     "SELF_DIRECTED_RRSP": "RRSP: self-directed",
@@ -223,7 +225,22 @@ def _format_internal_transfer(act: dict, api_context) -> bool:
     return True
 
 
-def _format_trade(act: dict, api_context) -> bool:
+def _get_security_symbol(
+    security_id: str,
+    api_context,
+    symbol_lookup: Callable[[str], str] | None,
+) -> str:
+    """Resolve a security symbol, using a provided lookup when given."""
+    if symbol_lookup is not None:
+        return symbol_lookup(security_id)
+    return api_context.security_id_to_symbol(security_id)
+
+
+def _format_trade(
+    act: dict,
+    api_context,
+    symbol_lookup: Callable[[str], str] | None = None,
+) -> bool:
     """Format description for trade activities."""
     if act["type"] not in (
         "DIY_BUY",
@@ -245,7 +262,7 @@ def _format_trade(act: dict, api_context) -> bool:
         if "CRYPTO" in act["type"]:
             verb = f"Crypto {verb}"
     action = "buy" if "_BUY" in act["type"] else "sell"
-    security = api_context.security_id_to_symbol(act["securityId"])
+    security = _get_security_symbol(act["securityId"], api_context, symbol_lookup)
     if act["assetQuantity"] is None:
         act["description"] = f"{verb}: {action} TBD"
     else:
@@ -279,7 +296,11 @@ def _format_eft(act: dict, api_context) -> bool:
     return True
 
 
-def format_activity_description(act: dict, api_context) -> None:
+def format_activity_description(
+    act: dict,
+    api_context,
+    symbol_lookup: Callable[[str], str] | None = None,
+) -> None:
     """Add human-readable description to an activity dict.
 
     Args:
@@ -291,6 +312,8 @@ def format_activity_description(act: dict, api_context) -> None:
             - get_security_market_data(security_id: str)
             - get_etf_details(funding_id: str)
             - get_transfer_details(transfer_id: str)
+        symbol_lookup: Optional callable resolving security IDs to symbols.
+            Defaults to ``api_context.security_id_to_symbol``.
     """
     act["description"] = f"{act['type']}: {act['subType']}"
 
@@ -299,7 +322,7 @@ def format_activity_description(act: dict, api_context) -> None:
         or _format_institutional_transfer(act, api_context)
         or _format_credit_card_description(act)
         or _format_internal_transfer(act, api_context)
-        or _format_trade(act, api_context)
+        or _format_trade(act, api_context, symbol_lookup)
         or _format_eft(act, api_context)
     ):
         pass  # Handled by helper function
@@ -311,14 +334,14 @@ def format_activity_description(act: dict, api_context) -> None:
 
     elif act["type"] == "CRYPTO_STAKING_ACTION":
         action = "stake" if act["subType"] == "STAKE" else "unstake"
-        security = api_context.security_id_to_symbol(act["securityId"])
+        security = _get_security_symbol(act["securityId"], api_context, symbol_lookup)
         act["description"] = (
             f"Crypto {action}: {float(act['assetQuantity'])} x {security}"
         )
 
     elif act["type"] == "CRYPTO_TRANSFER":
         action = "sent" if act["subType"] == "TRANSFER_OUT" else "received"
-        security = api_context.security_id_to_symbol(act["securityId"])
+        security = _get_security_symbol(act["securityId"], api_context, symbol_lookup)
         act["description"] = (
             f"Crypto {action}: {float(act['assetQuantity'])} x {security}"
         )
@@ -349,11 +372,11 @@ def format_activity_description(act: dict, api_context) -> None:
             act["description"] = "Interest"
 
     elif act["type"] == "DIVIDEND":
-        security = api_context.security_id_to_symbol(act["securityId"])
+        security = _get_security_symbol(act["securityId"], api_context, symbol_lookup)
         act["description"] = f"Dividend: {security}"
 
     elif act["type"] == "STOCK_DIVIDEND":
-        security = api_context.security_id_to_symbol(act["securityId"])
+        security = _get_security_symbol(act["securityId"], api_context, symbol_lookup)
         act["description"] = f"Stock Dividend: {security}"
 
     elif act["type"] == "FUNDS_CONVERSION":
